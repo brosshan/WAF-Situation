@@ -1,0 +1,78 @@
+# 受保護網站設定（Phase 1 MVP 脫敏範例）
+# 請勿在此檔案放入真實機敏網域或內部機房精確地址
+target_default:
+  label: "受保護網站"
+  lat: 25.0330
+  lon: 121.5654
+
+sites:
+  - site_id: "site_01"
+    domain: "portal.demo-corp.example"
+    masked_label: "██████.demo-corp"
+    display_label: "主入口網站"
+    target_lat: 25.0330
+    target_lon: 121.5654
+    enabled: true
+  - site_id: "site_02"
+    domain: "api.demo-corp.example"
+    masked_label: "███.demo-corp"
+    display_label: "開放 API 閘道"
+    target_lat: 25.0330
+    target_lon: 121.5654
+    enabled: true
+  - site_id: "site_03"
+    domain: "auth.demo-corp.example"
+    masked_label: "████.demo-corp"
+    display_label: "單一登入系統"
+    target_lat: 25.0330
+    target_lon: 121.5654
+    enabled: true
+  - site_id: "site_04"
+    domain: "shop.demo-corp.example"
+    masked_label: "████.demo-corp"
+    display_label: "線上服務平台"
+    target_lat: 25.0330
+    target_lon: 121.5654
+    enabled: true
+  - site_id: "site_05"
+    domain: "docs.demo-corp.example"
+    masked_label: "████.demo-corp"
+    display_label: "知識文件中心"
+    target_lat: 25.0330
+    target_lon: 121.5654
+    enabled: true
+  - site_id: "site_06"
+    domain: "mail.demo-corp.example"
+    masked_label: "████.demo-corp"
+    display_label: "Webmail 介面"
+    target_lat: 25.0330
+    target_lon: 121.5654
+    enabled: true
+  - site_id: "site_07"
+    domain: "cdn.demo-corp.example"
+    masked_label: "███.demo-corp"
+    display_label: "靜態資源站"
+    target_lat: 25.0330
+    target_lon: 121.5654
+    enabled: true
+  - site_id: "site_08"
+    domain: "hr.demo-corp.example"
+    masked_label: "██.demo-corp"
+    display_label: "內部入口（待機）"
+    target_lat: 25.0330
+    target_lon: 121.5654
+    enabled: true
+  - site_id: "site_09"
+    domain: "status.demo-corp.example"
+    masked_label: "██████.demo-corp"
+    display_label: "服務狀態頁"
+    target_lat: 25.0330
+    target_lon: 121.5654
+    enabled: true
+  - site_id: "site_10"
+    domain: "archive.demo-corp.example"
+    masked_label: "███████.demo-corp"
+    display_label: "歷史封存站"
+    target_lat: 25.0330
+    target_lon: 121.5654
+    enabled: true

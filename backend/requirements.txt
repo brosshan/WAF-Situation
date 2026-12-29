@@ -1,0 +1,14 @@
+# WAF 資安戰情中心 — 後端執行期依賴（Phase 1 + Phase 2，已鎖定版本）
+# 強制安裝於專案本地 .venv，嚴禁污染全域 Python
+# 已通過 pip-audit --strict 稽核（0 已知漏洞）
+fastapi==0.170.2
+starlette==1.11.2
+uvicorn[standard]==0.58.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
+sse-starlette==5.0.0
+PyYAML==6.0.5
+tzdata==2026.6
+maxminddb==3.3.0
+defusedxml==0.7.1
+httpx==0.29.0

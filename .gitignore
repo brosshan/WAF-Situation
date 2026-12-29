@@ -1,0 +1,60 @@
+# =====================================================================
+# WAF 資安戰情中心 — GitHub 上傳排除清單（機敏資料、執行期資料庫、大檔）
+# =====================================================================
+
+# --- 執行期資料庫與大型離線 GeoIP 檔（含監控 IP、警告紀錄與 >100MB MMDB） ---
+backend/data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.mmdb
+*.mmdb.gz
+
+# --- 機敏設定、金鑰與本機覆寫（保留 *.env.example 範例） ---
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+configs/*.local.yaml
+configs/*.local.yml
+configs/*.local.json
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+secrets.*
+
+# --- 日誌與匯出報表 ---
+*.log
+*.csv
+waf-events-export.csv
+waf-ip-*.csv
+
+# --- Python 虛擬環境與快取 ---
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# --- Node / Frontend 依賴與建置產物 ---
+node_modules/
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+*.local
+
+# --- OS / Editor 暫存檔 ---
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.bak
