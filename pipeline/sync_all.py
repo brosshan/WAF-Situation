@@ -165,11 +165,30 @@ def enrich_events_with_real_data(db_path: Path, mmdb_path: Path) -> dict[str, An
     }
 
 
+def run_advisories_sync(db_path: Path | None = None) -> dict[str, Any]:
+    """僅同步資安新聞與重大漏洞通報（CISA KEV + TWCERT/CC TVN/新聞 + TWISA 告警）。"""
+    target_db = db_path or get_settings().DB_PATH
+    init_db(target_db)
+
+    report: dict[str, Any] = {}
+    print("[1/2] 同步 CISA KEV 官方漏洞目錄 ...")
+    report["cisa_kev"] = sync_cisa_kev(target_db)
+    print(f"      -> {report['cisa_kev']}")
+
+    print("[2/2] 同步 TWISA 資安告警與 TWCERT/CC（TVN／資安新聞）RSS（defusedxml 防 XXE）...")
+    report["twcert_rss"] = sync_twcert_rss(target_db)
+    for k, v in report["twcert_rss"].items():
+        print(f"      -> {k}: {v}")
+
+    return report
+
+
 def run_sync(
     *,
     skip_dbip: bool = False,
     dbip_max_age_days: int | None = None,
     enrich_events: bool = False,
+    include_advisories: bool = True,
 ) -> dict[str, Any]:
     settings = get_settings()
     init_db(settings.DB_PATH)
@@ -191,14 +210,17 @@ def run_sync(
     for k, v in report["threat_intel"].items():
         print(f"      -> {k}: {v}")
 
-    print("[3/4] 同步 CISA KEV 官方漏洞目錄 ...")
-    report["cisa_kev"] = sync_cisa_kev(settings.DB_PATH)
-    print(f"      -> {report['cisa_kev']}")
+    if include_advisories:
+        print("[3/4] 同步 CISA KEV 官方漏洞目錄 ...")
+        report["cisa_kev"] = sync_cisa_kev(settings.DB_PATH)
+        print(f"      -> {report['cisa_kev']}")
 
-    print("[4/4] 同步 TWCERT/CC TVN 與資安新聞 RSS（defusedxml 防 XXE）...")
-    report["twcert_rss"] = sync_twcert_rss(settings.DB_PATH)
-    for k, v in report["twcert_rss"].items():
-        print(f"      -> {k}: {v}")
+        print("[4/4] 同步 TWCERT/CC TVN 與資安新聞 RSS（defusedxml 防 XXE）...")
+        report["twcert_rss"] = sync_twcert_rss(settings.DB_PATH)
+        for k, v in report["twcert_rss"].items():
+            print(f"      -> {k}: {v}")
+    else:
+        print("[3-4/4] 略過新聞與漏洞公告（由獨立新聞排程器控管）")
 
     if enrich_events:
         print("[+] 使用真實 DB-IP 與真實情資名單豐富化戰情牆事件資料 ...")
@@ -212,7 +234,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="WAF 資安戰情中心 Phase 2 真實情資與 DB-IP 同步工具")
     parser.add_argument("--skip-dbip", action="store_true", help="略過 DB-IP City Lite 下載")
     parser.add_argument("--enrich-events", action="store_true", help="以真實 DB-IP 與真實情資豐富化現有事件")
+    parser.add_argument(
+        "--advisories-only",
+        action="store_true",
+        help="僅同步 CISA KEV、TWISA 資安告警與 TWCERT/CC RSS",
+    )
     args = parser.parse_args()
+    if args.advisories_only:
+        run_advisories_sync()
+        return
     run_sync(skip_dbip=args.skip_dbip, enrich_events=args.enrich_events)
 
 

@@ -186,6 +186,12 @@ CREATE INDEX IF NOT EXISTS idx_watch_alerts_ack_ts
 CREATE UNIQUE INDEX IF NOT EXISTS idx_watch_alerts_ip_event
     ON watched_ip_alerts (ip, event_id)
     WHERE event_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS app_settings (
+    setting_key TEXT PRIMARY KEY,
+    setting_value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """
 
 

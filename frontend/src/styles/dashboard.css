@@ -1090,3 +1090,58 @@ body,
 .alert-ack-btn:hover {
   background: #f43f5e;
 }
+
+/* News Schedule Settings Modal */
+.preset-btn-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.preset-btn {
+  background: var(--bg-control);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  border-radius: 5px;
+  padding: 4px 10px;
+  font-size: 11px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+.preset-btn:hover {
+  border-color: var(--accent-cyan);
+  color: var(--text-primary);
+}
+.preset-btn.active {
+  background: var(--accent-cyan);
+  border-color: var(--accent-cyan);
+  color: #03101c;
+  font-weight: 600;
+}
+
+.schedule-primary-btn {
+  background: rgba(34, 211, 238, 0.18);
+  border-color: rgba(34, 211, 238, 0.6);
+  color: #cffafe;
+  font-weight: 600;
+}
+.schedule-primary-btn:hover {
+  background: rgba(34, 211, 238, 0.28);
+}
+
+.schedule-feedback {
+  font-size: 12px;
+  padding: 6px 10px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+}
+.schedule-feedback.ok {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #6ee7b7;
+}
+.schedule-feedback.err {
+  background: rgba(244, 63, 94, 0.14);
+  border-color: rgba(244, 63, 94, 0.48);
+  color: #fda4af;
+}

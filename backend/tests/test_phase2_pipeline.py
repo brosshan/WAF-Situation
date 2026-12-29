@@ -363,4 +363,76 @@ def test_watchlist_crud_and_attack_alert_recording(tmp_path: Path):
         assert tc.delete("/api/v1/blocks/1.2.3.4").status_code in (404, 405)
 
 
+def test_news_schedule_crud_and_manual_sync(tmp_path: Path):
+    from fastapi.testclient import TestClient
+
+    from backend.app.core.config import Settings, get_settings
+    from backend.app.main import create_app
+    from backend.app.mock.seeder import seed_if_empty
+    from backend.app.services.dashboard_service import DashboardService
+
+    test_db = tmp_path / "news_sched_test.db"
+    sites_cfg = Path(__file__).resolve().parents[2] / "configs" / "sites.yaml"
+    init_db(test_db)
+    seed_if_empty(test_db, sites_cfg)
+
+    test_settings = Settings(
+        DB_PATH=test_db,
+        GEOIP_MMDB_PATH=tmp_path / "missing.mmdb",
+        SITES_CONFIG_PATH=sites_cfg,
+        RELOAD=False,
+        DEMO_LIVE_SIMULATOR=False,
+        AUTO_SYNC_ENABLED=False,
+    )
+    app = create_app(settings_override=test_settings)
+    app.dependency_overrides[get_settings] = lambda: test_settings
+
+    with TestClient(app) as tc:
+        # 1. Defaults: enabled=True, interval_min=60 (1 hour)
+        default_sched = tc.get("/api/v1/intel/news/schedule").json()
+        assert default_sched["enabled"] is True
+        assert default_sched["interval_min"] == 60
+        assert 60 in default_sched["preset_intervals_min"]
+
+        # 2. Invalid intervals rejected with 422
+        assert tc.put("/api/v1/intel/news/schedule", json={"enabled": True, "interval_min": 1}).status_code == 422
+        assert tc.put("/api/v1/intel/news/schedule", json={"enabled": True, "interval_min": 2000}).status_code == 422
+
+        # 3. Update to 120 min and verify persistence across fresh DashboardService
+        updated = tc.put("/api/v1/intel/news/schedule", json={"enabled": True, "interval_min": 120})
+        assert updated.status_code == 200
+        assert updated.json()["enabled"] is True
+        assert updated.json()["interval_min"] == 120
+
+        fresh_svc = DashboardService(test_db, test_settings)
+        persisted = fresh_svc.get_news_sync_settings()
+        assert persisted["enabled"] is True
+        assert persisted["interval_min"] == 120
+
+        # 4. Sync status keeps threat intel at 15 min and reflects news at 120 min
+        st = tc.get("/api/v1/intel/sync-status").json()
+        assert st["auto_sync_interval_min"] == 15
+        assert st["news_sync_enabled"] is True
+        assert st["news_sync_interval_min"] == 120
+
+        # 5. Disable auto-sync -> next_sync_at becomes None
+        disabled = tc.put("/api/v1/intel/news/schedule", json={"enabled": False, "interval_min": 60}).json()
+        assert disabled["enabled"] is False
+        assert disabled["next_sync_at"] is None
+
+        # 6. Manual sync endpoint triggers run_advisories_sync without real network access
+        fake_report = {
+            "cisa_kev": {"status": "ok", "count": 2},
+            "twcert_rss": {"twisa_alerts_rss": {"status": "ok", "count": 3}},
+        }
+        with patch("pipeline.sync_all.run_advisories_sync", return_value=fake_report) as mock_sync:
+            sync_res = tc.post("/api/v1/intel/news/sync")
+            assert sync_res.status_code == 200
+            body = sync_res.json()
+            assert body["status"] == "ok"
+            assert body["results"] == fake_report
+            mock_sync.assert_called_once_with(test_db)
+
+
+
 

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import time
 import uuid
 from contextlib import asynccontextmanager, suppress
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import AsyncGenerator
 
 from fastapi import FastAPI, HTTPException, Request
@@ -18,6 +19,7 @@ from backend.app.core.config import Settings, get_settings
 from backend.app.db.database import get_connection, init_db
 from backend.app.mock.live_generator import insert_live_sample_event
 from backend.app.mock.seeder import seed_if_empty
+from backend.app.services.dashboard_service import DashboardService
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -52,7 +54,7 @@ async def _demo_live_loop(settings: Settings) -> None:
 
 
 async def _auto_sync_loop(settings: Settings) -> None:
-    """背景排程：每 N 分鐘自動同步外部真實情資、CISA KEV 與 TWCERT/CC RSS（DB-IP 依天數快取）。"""
+    """背景排程：每 N 分鐘自動同步外部真實威脅情資 IP 名單（DB-IP 依天數快取；新聞與漏洞由獨立排程器負責）。"""
     from pipeline.sync_all import run_sync
 
     interval_sec = max(60, int(settings.AUTO_SYNC_INTERVAL_MIN) * 60)
@@ -67,16 +69,71 @@ async def _auto_sync_loop(settings: Settings) -> None:
                     run_sync,
                     dbip_max_age_days=settings.DBIP_REFRESH_DAYS,
                     enrich_events=False,
+                    include_advisories=False,
                 )
+
+
+async def _news_sync_loop(app: FastAPI, settings: Settings) -> None:
+    """獨立背景排程：依 app_settings / NEWS_SYNC_INTERVAL_MIN（預設 60 分鐘）抓取 TWISA、TWCERT/CC 與 CISA KEV。"""
+    from pipeline.sync_all import run_advisories_sync
+
+    wakeup: asyncio.Event = app.state.news_sync_wakeup
+    lock: asyncio.Lock = app.state.news_sync_lock
+    last_attempt_mono: float | None = None
+
+    while True:
+        cfg = DashboardService(settings.DB_PATH, settings).get_news_sync_settings()
+        if not cfg["enabled"]:
+            app.state.news_next_sync_at = None
+            wakeup.clear()
+            await wakeup.wait()
+            continue
+
+        interval_sec = max(300, int(cfg["interval_min"]) * 60)
+        now_utc = datetime.now(timezone.utc)
+        wait_sec = 5.0
+        if cfg["last_synced_at"]:
+            with suppress(ValueError):
+                last_dt = datetime.fromisoformat(str(cfg["last_synced_at"]).replace("Z", "+00:00"))
+                elapsed = (now_utc - last_dt).total_seconds()
+                wait_sec = max(5.0, interval_sec - elapsed)
+
+        if last_attempt_mono is not None:
+            since_attempt = time.monotonic() - last_attempt_mono
+            wait_sec = max(wait_sec, interval_sec - since_attempt)
+
+        app.state.news_next_sync_at = (now_utc + timedelta(seconds=wait_sec)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        wakeup.clear()
+        try:
+            await asyncio.wait_for(wakeup.wait(), timeout=wait_sec)
+            continue
+        except asyncio.TimeoutError:
+            pass
+
+        if lock.locked():
+            continue
+        async with lock:
+            app.state.news_sync_in_progress = True
+            last_attempt_mono = time.monotonic()
+            try:
+                with suppress(Exception):
+                    await asyncio.to_thread(run_advisories_sync, settings.DB_PATH)
+            finally:
+                app.state.news_sync_in_progress = False
 
 
 def create_app(settings_override: Settings | None = None) -> FastAPI:
     settings = settings_override or get_settings()
 
     @asynccontextmanager
-    async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         init_db(settings.DB_PATH)
         seed_if_empty(settings.DB_PATH, settings.SITES_CONFIG_PATH)
+
+        app.state.news_sync_wakeup = asyncio.Event()
+        app.state.news_sync_lock = asyncio.Lock()
+        app.state.news_sync_in_progress = False
+        app.state.news_next_sync_at = None
 
         bg_tasks: list[asyncio.Task[None]] = []
         if settings.DEMO_LIVE_SIMULATOR:
@@ -88,6 +145,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
 
         if settings.AUTO_SYNC_ENABLED:
             bg_tasks.append(asyncio.create_task(_auto_sync_loop(settings)))
+            bg_tasks.append(asyncio.create_task(_news_sync_loop(app, settings)))
 
         try:
             yield
@@ -108,7 +166,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
         allow_credentials=False,
-        allow_methods=["GET", "POST", "DELETE"],
+        allow_methods=["GET", "POST", "PUT", "DELETE"],
         allow_headers=["Accept", "Content-Type", "Last-Event-ID"],
     )
     app.add_middleware(SecurityHeadersMiddleware)

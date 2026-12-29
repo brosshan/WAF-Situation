@@ -12,6 +12,7 @@ import type {
   MajorVulnItem,
   MajorVulnsResponse,
   MapData,
+  NewsSyncSchedule,
   RankingDim,
   RankingItem,
   SecurityEventDetail,
@@ -35,6 +36,7 @@ import { AttackerIpModal } from './components/AttackerIpModal';
 import { EventSearchModal } from './components/EventSearchModal';
 import { IpLookupModal } from './components/IpLookupModal';
 import { MajorVulnModal } from './components/MajorVulnModal';
+import { NewsScheduleModal } from './components/NewsScheduleModal';
 import { WatchlistModal } from './components/WatchlistModal';
 import { AttackAlertPopup } from './components/AttackAlertPopup';
 
@@ -56,6 +58,9 @@ export const App: React.FC = () => {
   const [majorVulns, setMajorVulns] = useState<MajorVulnsResponse | null>(null);
   const [cves, setCves] = useState<CveSummaryItem[]>([]);
   const [news, setNews] = useState<SecurityNewsItem[]>([]);
+  const [newsSchedule, setNewsSchedule] = useState<NewsSyncSchedule | null>(null);
+  const [newsScheduleOpen, setNewsScheduleOpen] = useState(false);
+  const [syncingNews, setSyncingNews] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // 控制狀態：預設關閉展示遮罩模式（截圖或外賓展示時可手動開啟）
@@ -123,6 +128,10 @@ export const App: React.FC = () => {
           setUnreadAlertCount(wl.unread_alert_count);
         })
         .catch(() => {});
+      api
+        .newsSchedule()
+        .then(setNewsSchedule)
+        .catch(() => {});
       setErrorMsg(null);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '無法連線至戰情中心後端 API');
@@ -148,7 +157,7 @@ export const App: React.FC = () => {
     return () => document.removeEventListener('fullscreenchange', onFs);
   }, []);
 
-  // 每 60 秒背景刷新情資／重大漏洞／資安新聞（自動承接後端 15 分鐘同步更新）
+  // 每 60 秒背景刷新情資／重大漏洞／資安新聞／排程狀態（自動承接後端排程更新）
   useEffect(() => {
     const id = window.setInterval(() => {
       if (pausedRef.current) return;
@@ -157,10 +166,33 @@ export const App: React.FC = () => {
         api.majorVulns({ limit: 20 }).then(setMajorVulns),
         api.intelCves('24h').then((cv) => setCves(cv.items)),
         api.intelNews(40).then((nw) => setNews(nw.items)),
+        api.newsSchedule().then(setNewsSchedule),
       ]).catch(() => {});
     }, 60000);
     return () => window.clearInterval(id);
   }, []);
+
+  const handleTriggerNewsSync = useCallback(async () => {
+    setSyncingNews(true);
+    try {
+      const res = await api.syncNewsNow();
+      setNewsSchedule(res.schedule);
+      await Promise.all([
+        api.majorVulns({ limit: 20 }).then(setMajorVulns),
+        api.intelNews(40).then((nw) => setNews(nw.items)),
+      ]);
+    } finally {
+      setSyncingNews(false);
+    }
+  }, []);
+
+  const handleSaveNewsSchedule = useCallback(
+    async (payload: { enabled: boolean; interval_min: number }) => {
+      const updated = await api.updateNewsSchedule(payload);
+      setNewsSchedule(updated);
+    },
+    []
+  );
 
   // SSE 即時串流（含暫停緩衝上限 200 筆與連線狀態追蹤）
   useEffect(() => {
@@ -372,10 +404,16 @@ export const App: React.FC = () => {
           majorVulns={majorVulns}
           cves={cves}
           news={news}
+          newsSchedule={newsSchedule}
+          syncingNews={syncingNews}
           onSelectIp={(src_ip) => openSearchWith({ src_ip })}
           onOpenMajorVuln={(item) => {
             setSelectedMajorVuln(item);
             setMajorVulnOpen(true);
+          }}
+          onOpenNewsSchedule={() => setNewsScheduleOpen(true)}
+          onTriggerNewsSync={() => {
+            void handleTriggerNewsSync().catch(() => {});
           }}
         />
       </section>
@@ -443,6 +481,15 @@ export const App: React.FC = () => {
         open={majorVulnOpen}
         initialItem={selectedMajorVuln}
         onClose={() => setMajorVulnOpen(false)}
+      />
+
+      <NewsScheduleModal
+        open={newsScheduleOpen}
+        schedule={newsSchedule}
+        syncing={syncingNews}
+        onClose={() => setNewsScheduleOpen(false)}
+        onSave={handleSaveNewsSchedule}
+        onTriggerSync={handleTriggerNewsSync}
       />
 
       <WatchlistModal

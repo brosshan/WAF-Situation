@@ -28,6 +28,11 @@ class AlertAckRequest(BaseModel):
     alert_id: str | None = Field(default=None, max_length=80)
 
 
+class NewsScheduleUpdateRequest(BaseModel):
+    enabled: bool = Field(default=True)
+    interval_min: int = Field(..., ge=5, le=1440)
+
+
 def get_service(settings: Settings = Depends(get_settings)) -> DashboardService:
     return DashboardService(db_path=settings.DB_PATH, settings=settings)
 
@@ -248,6 +253,81 @@ def intel_news(
     service: DashboardService = Depends(get_service),
 ):
     return {"items": service.get_news(limit=limit)}
+
+
+@router.get("/intel/news/schedule")
+def get_news_schedule(
+    request: Request,
+    service: DashboardService = Depends(get_service),
+):
+    """查詢資安新聞與重大漏洞自動抓取排程設定。"""
+    is_syncing = bool(getattr(request.app.state, "news_sync_in_progress", False))
+    next_override = getattr(request.app.state, "news_next_sync_at", None)
+    return service.get_news_sync_settings(
+        is_syncing=is_syncing,
+        next_sync_at_override=next_override,
+    )
+
+
+@router.put("/intel/news/schedule")
+def update_news_schedule(
+    payload: NewsScheduleUpdateRequest,
+    request: Request,
+    service: DashboardService = Depends(get_service),
+):
+    """更新並持久化資安新聞與重大漏洞自動抓取排程設定，並即時喚醒背景排程器。"""
+    try:
+        updated = service.update_news_sync_settings(
+            enabled=payload.enabled,
+            interval_min=payload.interval_min,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if not updated["enabled"]:
+        request.app.state.news_next_sync_at = None
+    else:
+        request.app.state.news_next_sync_at = updated["next_sync_at"]
+
+    wakeup = getattr(request.app.state, "news_sync_wakeup", None)
+    if isinstance(wakeup, asyncio.Event):
+        wakeup.set()
+
+    is_syncing = bool(getattr(request.app.state, "news_sync_in_progress", False))
+    updated["is_syncing"] = is_syncing
+    return updated
+
+
+@router.post("/intel/news/sync")
+async def trigger_news_sync_now(
+    request: Request,
+    service: DashboardService = Depends(get_service),
+):
+    """立即手動執行一次資安新聞與重大漏洞抓取（TWISA、TWCERT/CC、CISA KEV）。"""
+    from pipeline.sync_all import run_advisories_sync
+
+    lock = getattr(request.app.state, "news_sync_lock", None)
+    if not isinstance(lock, asyncio.Lock):
+        lock = asyncio.Lock()
+        request.app.state.news_sync_lock = lock
+
+    if lock.locked():
+        raise HTTPException(status_code=409, detail="新聞與重大漏洞同步正在執行中，請稍候")
+
+    async with lock:
+        request.app.state.news_sync_in_progress = True
+        try:
+            results = await asyncio.to_thread(run_advisories_sync, service.db_path)
+        finally:
+            request.app.state.news_sync_in_progress = False
+
+    wakeup = getattr(request.app.state, "news_sync_wakeup", None)
+    if isinstance(wakeup, asyncio.Event):
+        wakeup.set()
+
+    schedule = service.get_news_sync_settings(is_syncing=False)
+    request.app.state.news_next_sync_at = schedule["next_sync_at"]
+    return {"status": "ok", "results": results, "schedule": schedule}
 
 
 @router.get("/intel/sync-status")

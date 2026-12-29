@@ -230,6 +230,26 @@ export interface SecurityNewsItem {
   url: string;
 }
 
+export interface NewsSyncSourceStatus {
+  source_key: string;
+  display_name: string;
+  source_url: string;
+  last_synced_at: string | null;
+  record_count: number;
+  status: 'ok' | 'error' | 'pending';
+  last_error: string;
+}
+
+export interface NewsSyncSchedule {
+  enabled: boolean;
+  interval_min: number;
+  preset_intervals_min: number[];
+  last_synced_at: string | null;
+  next_sync_at: string | null;
+  is_syncing: boolean;
+  sources: NewsSyncSourceStatus[];
+}
+
 export interface AttackerIpItem {
   ip: string;
   country_name: string;

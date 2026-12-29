@@ -4,9 +4,11 @@ import type {
   IntelMatchesResponse,
   MajorVulnItem,
   MajorVulnsResponse,
+  NewsSyncSchedule,
   SecurityNewsItem,
 } from '../types/api';
 import { formatTaipeiTime, isSafeHttpUrl } from '../utils/sanitize';
+import { formatIntervalLabel } from './NewsScheduleModal';
 
 type IntelTab = 'matches' | 'major' | 'cves' | 'news';
 type NewsFilter = 'all' | 'twisa' | 'twcert';
@@ -16,8 +18,12 @@ interface ThreatIntelPanelProps {
   majorVulns: MajorVulnsResponse | null;
   cves: CveSummaryItem[];
   news: SecurityNewsItem[];
+  newsSchedule: NewsSyncSchedule | null;
+  syncingNews: boolean;
   onSelectIp: (ip: string) => void;
   onOpenMajorVuln: (item: MajorVulnItem | null) => void;
+  onOpenNewsSchedule: () => void;
+  onTriggerNewsSync: () => void;
 }
 
 export const ThreatIntelPanel: React.FC<ThreatIntelPanelProps> = ({
@@ -25,11 +31,23 @@ export const ThreatIntelPanel: React.FC<ThreatIntelPanelProps> = ({
   majorVulns,
   cves,
   news,
+  newsSchedule,
+  syncingNews,
   onSelectIp,
   onOpenMajorVuln,
+  onOpenNewsSchedule,
+  onTriggerNewsSync,
 }) => {
   const [tab, setTab] = useState<IntelTab>('matches');
   const [newsFilter, setNewsFilter] = useState<NewsFilter>('all');
+
+  const scheduleBadgeText = newsSchedule
+    ? newsSchedule.enabled
+      ? `每 ${formatIntervalLabel(newsSchedule.interval_min)} ⚙`
+      : '已暫停 ⚙'
+    : '排程 ⚙';
+
+  const isNewsBusy = syncingNews || Boolean(newsSchedule?.is_syncing);
 
   const filteredNews = news.filter((n) => {
     if (newsFilter === 'twisa') return n.source.includes('TWISA');
@@ -76,9 +94,39 @@ export const ThreatIntelPanel: React.FC<ThreatIntelPanelProps> = ({
           </span>
         )}
         {tab === 'major' && (
-          <button type="button" className="tab-btn" onClick={() => onOpenMajorVuln(null)}>
-            檢視全部
-          </button>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+            <button
+              type="button"
+              className="tab-btn tabular"
+              title="設定重大漏洞與新聞自動抓取間隔"
+              onClick={onOpenNewsSchedule}
+            >
+              {scheduleBadgeText}
+            </button>
+            <button type="button" className="tab-btn" onClick={() => onOpenMajorVuln(null)}>
+              檢視全部
+            </button>
+          </div>
+        )}
+        {tab === 'news' && (
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+            <button
+              type="button"
+              className="tab-btn tabular"
+              title="設定資安新聞與重大漏洞自動抓取間隔"
+              onClick={onOpenNewsSchedule}
+            >
+              {scheduleBadgeText}
+            </button>
+            <button
+              type="button"
+              className="tab-btn"
+              disabled={isNewsBusy}
+              onClick={onTriggerNewsSync}
+            >
+              {isNewsBusy ? '抓取中...' : '立即抓取'}
+            </button>
+          </div>
         )}
       </div>
 
@@ -100,7 +148,15 @@ export const ThreatIntelPanel: React.FC<ThreatIntelPanelProps> = ({
         {tab === 'major' && majorVulns && (
           <div className="intel-summary tabular" style={{ color: '#94a3b8' }}>
             CISA KEV {majorVulns.total_catalog_count.toLocaleString()} 筆 · TWISA 告警{' '}
-            {majorVulns.twisa_items?.length ?? 0} 則（點擊看詳情）
+            {majorVulns.twisa_items?.length ?? 0} 則
+            {newsSchedule
+              ? newsSchedule.enabled
+                ? ` · 每 ${formatIntervalLabel(newsSchedule.interval_min)}抓取`
+                : ' · 自動抓取已暫停'
+              : ''}
+            {newsSchedule?.last_synced_at
+              ? ` · 上次 ${formatTaipeiTime(newsSchedule.last_synced_at)}`
+              : ''}
           </div>
         )}
 
@@ -138,15 +194,27 @@ export const ThreatIntelPanel: React.FC<ThreatIntelPanelProps> = ({
                 TWCERT
               </button>
             </div>
-            <a
-              href="https://www.twisa.org/security-alerts/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="dbip-link"
-              style={{ whiteSpace: 'nowrap' }}
-            >
-              TWISA 官網 ↗
-            </a>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+              {newsSchedule && (
+                <span className="panel-hint tabular">
+                  {newsSchedule.enabled
+                    ? `每 ${formatIntervalLabel(newsSchedule.interval_min)}`
+                    : '已暫停'}
+                  {newsSchedule.last_synced_at
+                    ? ` · ${formatTaipeiTime(newsSchedule.last_synced_at)}`
+                    : ''}
+                </span>
+              )}
+              <a
+                href="https://www.twisa.org/security-alerts/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="dbip-link"
+                style={{ whiteSpace: 'nowrap' }}
+              >
+                TWISA 官網 ↗
+              </a>
+            </div>
           </div>
         )}
 

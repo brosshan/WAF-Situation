@@ -12,6 +12,7 @@ import type {
   MajorVulnsResponse,
   MapData,
   MapReplayItem,
+  NewsSyncSchedule,
   RankingDim,
   RankingItem,
   SecurityEventDetail,
@@ -96,6 +97,53 @@ export const api = {
   intelCves: (window = '24h') =>
     fetchJson<{ items: CveSummaryItem[] }>(`/api/v1/intel/cves${buildQuery({ window })}`),
   intelNews: (limit = 20) => fetchJson<{ items: SecurityNewsItem[] }>(`/api/v1/intel/news${buildQuery({ limit })}`),
+  newsSchedule: () => fetchJson<NewsSyncSchedule>('/api/v1/intel/news/schedule'),
+  updateNewsSchedule: async (payload: {
+    enabled: boolean;
+    interval_min: number;
+  }): Promise<NewsSyncSchedule> => {
+    const res = await fetch('/api/v1/intel/news/schedule', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      let msg = `API ${res.status}`;
+      try {
+        const err = (await res.json()) as { error?: { message?: string } };
+        if (err.error?.message) msg = err.error.message;
+      } catch {
+        // keep default message
+      }
+      throw new Error(msg);
+    }
+    return (await res.json()) as NewsSyncSchedule;
+  },
+  syncNewsNow: async (): Promise<{
+    status: string;
+    results: Record<string, unknown>;
+    schedule: NewsSyncSchedule;
+  }> => {
+    const res = await fetch('/api/v1/intel/news/sync', {
+      method: 'POST',
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) {
+      let msg = `API ${res.status}`;
+      try {
+        const err = (await res.json()) as { error?: { message?: string } };
+        if (err.error?.message) msg = err.error.message;
+      } catch {
+        // keep default message
+      }
+      throw new Error(msg);
+    }
+    return (await res.json()) as {
+      status: string;
+      results: Record<string, unknown>;
+      schedule: NewsSyncSchedule;
+    };
+  },
   majorVulns: (opts: { limit?: number; q?: string; ransomware_only?: boolean } = {}) =>
     fetchJson<MajorVulnsResponse>(
       `/api/v1/intel/major-vulns${buildQuery({

@@ -37,10 +37,19 @@ class Settings(BaseSettings):
     GEOIP_MMDB_PATH: Path = Field(default=DEFAULT_GEOIP_MMDB_PATH)
     SITES_CONFIG_PATH: Path = Field(default=DEFAULT_SITES_CONFIG_PATH)
 
-    # 外部情資自動背景同步（預設每 15 分鐘同步情資/KEV/TWCERT；DB-IP 每 7 天更新一次）
+    # 外部情資自動背景同步（預設每 15 分鐘同步威脅情資 IP 名單；DB-IP 每 7 天更新一次）
     AUTO_SYNC_ENABLED: bool = Field(default=True)
     AUTO_SYNC_INTERVAL_MIN: int = Field(default=15)
     DBIP_REFRESH_DAYS: int = Field(default=7)
+
+    # 資安新聞與重大漏洞自動背景抓取（TWISA 告警、TWCERT/CC 新聞/TVN、CISA KEV；預設每 60 分鐘）
+    NEWS_SYNC_ENABLED: bool = Field(default=True, description="是否啟用資安新聞與重大漏洞自動背景抓取")
+    NEWS_SYNC_INTERVAL_MIN: int = Field(
+        default=60,
+        ge=5,
+        le=1440,
+        description="資安新聞與重大漏洞自動抓取間隔（分鐘），預設 60 分鐘（每 1 小時）",
+    )
 
     # 展示模式即時模擬事件產生器（接上真實 WAF 日誌後請於 .env 設為 false）
     DEMO_LIVE_SIMULATOR: bool = Field(default=True)

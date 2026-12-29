@@ -50,6 +50,14 @@ _CVE_CATALOG: dict[str, tuple[float, str, str]] = {
 
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
+NEWS_ADVISORY_SOURCE_KEYS = (
+    "twisa_alerts_rss",
+    "twcert_news_rss",
+    "twcert_tvn_rss",
+    "cisa_kev",
+)
+NEWS_SYNC_PRESET_INTERVALS_MIN = [15, 30, 60, 120, 360, 720, 1440]
+
 
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
@@ -881,7 +889,110 @@ class DashboardService:
             "items": items,
         }
 
+    def get_news_sync_settings(
+        self,
+        *,
+        is_syncing: bool = False,
+        next_sync_at_override: str | None = None,
+    ) -> dict[str, Any]:
+        """讀取資安新聞與重大漏洞自動抓取排程設定（優先使用 app_settings 持久化值，否則回退 Settings 預設值）。"""
+        placeholders = ",".join("?" for _ in NEWS_ADVISORY_SOURCE_KEYS)
+        with get_connection(self.db_path) as conn:
+            cfg_rows = conn.execute(
+                """
+                SELECT setting_key, setting_value
+                FROM app_settings
+                WHERE setting_key IN ('news_sync_enabled', 'news_sync_interval_min')
+                """
+            ).fetchall()
+            src_rows = conn.execute(
+                f"""
+                SELECT source_key, display_name, source_url, last_synced_at,
+                       record_count, status, last_error
+                FROM sync_metadata
+                WHERE source_key IN ({placeholders})
+                ORDER BY source_key ASC
+                """,
+                NEWS_ADVISORY_SOURCE_KEYS,
+            ).fetchall()
+
+        cfg_map = {str(r["setting_key"]): str(r["setting_value"]) for r in cfg_rows}
+
+        raw_enabled = cfg_map.get("news_sync_enabled")
+        if raw_enabled is None:
+            enabled = bool(self.settings.NEWS_SYNC_ENABLED)
+        else:
+            enabled = raw_enabled.strip().lower() in ("1", "true", "yes", "on")
+
+        raw_interval = cfg_map.get("news_sync_interval_min")
+        try:
+            interval_min = int(raw_interval) if raw_interval is not None else int(self.settings.NEWS_SYNC_INTERVAL_MIN)
+        except ValueError:
+            interval_min = int(self.settings.NEWS_SYNC_INTERVAL_MIN)
+        interval_min = max(5, min(1440, interval_min))
+
+        sources = [
+            {
+                "source_key": r["source_key"],
+                "display_name": r["display_name"],
+                "source_url": r["source_url"],
+                "last_synced_at": r["last_synced_at"],
+                "record_count": int(r["record_count"]),
+                "status": r["status"],
+                "last_error": r["last_error"],
+            }
+            for r in src_rows
+        ]
+        synced_times = [s["last_synced_at"] for s in sources if s["last_synced_at"]]
+        last_synced_at = max(synced_times) if synced_times else None
+
+        next_sync_at: str | None = None
+        if enabled:
+            if next_sync_at_override:
+                next_sync_at = next_sync_at_override
+            elif last_synced_at:
+                try:
+                    last_dt = datetime.fromisoformat(str(last_synced_at).replace("Z", "+00:00"))
+                    next_sync_at = _utc_iso(last_dt + timedelta(minutes=interval_min))
+                except ValueError:
+                    next_sync_at = None
+
+        return {
+            "enabled": enabled,
+            "interval_min": interval_min,
+            "preset_intervals_min": list(NEWS_SYNC_PRESET_INTERVALS_MIN),
+            "last_synced_at": last_synced_at,
+            "next_sync_at": next_sync_at,
+            "is_syncing": bool(is_syncing),
+            "sources": sources,
+        }
+
+    def update_news_sync_settings(self, *, enabled: bool, interval_min: int) -> dict[str, Any]:
+        """更新並持久化資安新聞與重大漏洞自動抓取排程設定（5 ~ 1440 分鐘）。"""
+        val = int(interval_min)
+        if val < 5 or val > 1440:
+            raise ValueError("抓取間隔必須介於 5 至 1440 分鐘之間")
+        now_iso = _utc_iso(_utc_now())
+        enabled_str = "true" if enabled else "false"
+        with get_connection(self.db_path) as conn:
+            conn.executemany(
+                """
+                INSERT INTO app_settings (setting_key, setting_value, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(setting_key) DO UPDATE SET
+                    setting_value=excluded.setting_value,
+                    updated_at=excluded.updated_at
+                """,
+                [
+                    ("news_sync_enabled", enabled_str, now_iso),
+                    ("news_sync_interval_min", str(val), now_iso),
+                ],
+            )
+            conn.commit()
+        return self.get_news_sync_settings()
+
     def get_sync_status(self) -> dict[str, Any]:
+        news_cfg = self.get_news_sync_settings()
         with get_connection(self.db_path) as conn:
             rows = conn.execute(
                 """
@@ -900,6 +1011,8 @@ class DashboardService:
             "total_cve_catalog": int(total_kev),
             "auto_sync_enabled": bool(self.settings.AUTO_SYNC_ENABLED),
             "auto_sync_interval_min": int(self.settings.AUTO_SYNC_INTERVAL_MIN),
+            "news_sync_enabled": bool(news_cfg["enabled"]),
+            "news_sync_interval_min": int(news_cfg["interval_min"]),
             "dbip_refresh_days": int(self.settings.DBIP_REFRESH_DAYS),
             "sources": [
                 {
